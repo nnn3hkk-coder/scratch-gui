@@ -1,0 +1,56 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+  push:
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+
+      - name: Build editor
+        run: |
+          npm ci
+          NODE_ENV=production npm run build
+
+      - name: Wrap into Android app
+        run: |
+          mkdir -p ../wrapper/www
+          cp -r build/. ../wrapper/www/
+          cd ../wrapper
+          npm init -y
+          npm i @capacitor/core @capacitor/cli @capacitor/android
+          npx cap init "TurboWarp Mod" com.example.twmod --web-dir www
+          npx cap add android
+          npx cap sync android
+
+      - name: Landscape orientation (safe if it fails)
+        run: |
+          M=../wrapper/android/app/src/main/AndroidManifest.xml
+          sed -i 's/<activity/<activity android:screenOrientation="sensorLandscape"/' "$M" || true
+          grep -n "screenOrientation" "$M" || true
+
+      - name: Build APK
+        run: |
+          cd ../wrapper/android
+          chmod +x gradlew
+          ./gradlew assembleDebug
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: turbowarp-mod-apk
+          path: ../wrapper/android/app/build/outputs/apk/debug/app-debug.apk
